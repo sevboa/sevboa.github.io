@@ -48,8 +48,9 @@ a{color:var(--accent)}
       title: "Идёт переключение на резервный сервер",
       lead: "Кто-то проверяет автоматическое переключение прямо сейчас. Как только DNS укажет на резервную ноду, портфолио откроется само.",
       waiting: "Жду ответа резервной ноды",
-      answered: "Резервная нода ответила, жду обновления DNS в браузере",
+      answered: "Резервная нода уже отвечает. Портфолио откроется, когда браузер забудет старый адрес, через",
       direct: "Проверить самому",
+      openNow: "Открыть сейчас",
       hint: "Откроет портфолио напрямую в новой вкладке. Пока идёт переключение, там будет ошибка браузера.",
       seconds: "с",
     },
@@ -57,8 +58,9 @@ a{color:var(--accent)}
       title: "Switching to the standby server",
       lead: "Someone is testing the automatic failover right now. As soon as DNS points to the standby node, the portfolio will open by itself.",
       waiting: "Waiting for the standby node",
-      answered: "The standby node answered, waiting for DNS to update in your browser",
+      answered: "The standby node is up. The portfolio will open once your browser forgets the old address, in",
       direct: "Check it yourself",
+      openNow: "Open now",
       hint: "Opens the portfolio directly in a new tab. During the switch you will see a browser error there.",
       seconds: "s",
     },
@@ -74,6 +76,7 @@ a{color:var(--accent)}
   const texts = TEXTS[lang];
   const byId = (id) => document.getElementById(id);
   const openedAt = Date.now();
+  let standbyAnswered = false;
   let staleAddressUntil = switching ? openedAt + BROWSER_DNS_CACHE_MS : 0;
 
   function portfolioUrl(focusFailover) {
@@ -92,6 +95,7 @@ a{color:var(--accent)}
       function finish(answered) {
         clearTimeout(timer);
         image.onload = image.onerror = null;
+        if (!answered) image.src = "";
         resolve(answered);
       }
       image.onload = () => finish(true);
@@ -100,27 +104,36 @@ a{color:var(--accent)}
     });
   }
 
+  function renderProgress() {
+    const now = Date.now();
+    const secondsLeft = Math.max(1, Math.ceil((staleAddressUntil - now) / 1000));
+    const secondsPassed = Math.round((now - openedAt) / 1000);
+    byId("status").textContent = standbyAnswered ? texts.answered : texts.waiting;
+    byId("elapsed").textContent = (standbyAnswered ? secondsLeft : "· " + secondsPassed) + " " + texts.seconds;
+    byId("direct").textContent = standbyAnswered ? texts.openNow : texts.direct;
+    byId("hint").hidden = standbyAnswered;
+  }
+
   async function probe() {
     const answered = await portfolioAnswers();
     if (answered && Date.now() >= staleAddressUntil) {
       location.replace(portfolioUrl(switching));
       return;
     }
-    byId("status").textContent = answered ? texts.answered : texts.waiting;
+    standbyAnswered = answered;
+    renderProgress();
     setTimeout(probe, PROBE_INTERVAL_MS);
   }
 
   document.documentElement.lang = lang;
   document.documentElement.dataset.theme = theme;
-  for (const id of ["title", "lead", "direct", "hint"]) byId(id).textContent = texts[id];
-  byId("status").textContent = texts.waiting;
+  for (const id of ["title", "lead", "hint"]) byId(id).textContent = texts[id];
+  renderProgress();
   byId("direct").href = portfolioUrl(false);
   byId("direct").addEventListener("click", () => {
-    staleAddressUntil = Date.now() + BROWSER_DNS_CACHE_MS;
+    if (!standbyAnswered) staleAddressUntil = Date.now() + BROWSER_DNS_CACHE_MS;
   });
-  setInterval(() => {
-    byId("elapsed").textContent = "· " + Math.round((Date.now() - openedAt) / 1000) + " " + texts.seconds;
-  }, 1000);
+  setInterval(renderProgress, 1000);
   setTimeout(() => byId("page").classList.add("shown"), switching ? 0 : SHOW_PAGE_AFTER_MS);
   probe();
 })();
