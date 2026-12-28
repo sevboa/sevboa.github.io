@@ -4,13 +4,126 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
 <title>Алексей Севбо - портфолио</title>
-<meta http-equiv="refresh" content="0; url=https://cv.heyalfred.fyi:2053/p/ks70daosk569rqeozm85ZVuywchcsYw6/">
-<style>body{font:16px/1.6 system-ui,sans-serif;margin:20vh auto;max-width:28rem;padding:0 1rem;text-align:center;color:#0f172a;background:#f5f7fb}a{color:#4338ca}@media(prefers-color-scheme:dark){body{color:#e2e8f0;background:#090b10}a{color:#a5b4fc}}</style>
+<noscript><meta http-equiv="refresh" content="0; url=https://cv.heyalfred.fyi:2053/p/ks70daosk569rqeozm85ZVuywchcsYw6/"></noscript>
+<style>
+:root{--bg:#f5f7fb;--fg:#0f172a;--dim:#526077;--accent:#4338ca;--line:#d5dbe7}
+:root[data-theme="dark"]{--bg:#090b10;--fg:#e2e8f0;--dim:#94a3b8;--accent:#a5b4fc;--line:#263041}
+body{font:16px/1.6 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;color:var(--fg);background:var(--bg)}
+main{max-width:32rem;padding:2rem 1.25rem;text-align:center;visibility:hidden}
+main.shown{visibility:visible}
+h1{font-size:1.5rem;line-height:1.3;margin:0 0 1rem}
+p{margin:0 0 1rem}
+a{color:var(--accent)}
+.status{color:var(--dim);font-variant-numeric:tabular-nums}
+.button{display:inline-block;padding:.55rem 1.1rem;border:1px solid var(--accent);border-radius:.6rem;text-decoration:none}
+.hint{color:var(--dim);font-size:.9rem}
+.contacts{margin-top:2rem;padding-top:1rem;border-top:1px solid var(--line)}
+.spinner{width:2rem;height:2rem;margin:0 auto 1.25rem;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spinner{animation-duration:6s}}
+</style>
 </head>
 <body>
-<h1>Алексей Севбо</h1>
-<p><a href="https://cv.heyalfred.fyi:2053/p/ks70daosk569rqeozm85ZVuywchcsYw6/">Открыть портфолио</a></p>
-<p><a href="https://t.me/asevbo">Telegram @asevbo</a> · <a href="https://github.com/sevboa">GitHub</a></p>
+<noscript><p><a href="https://cv.heyalfred.fyi:2053/p/ks70daosk569rqeozm85ZVuywchcsYw6/">Открыть портфолио</a></p></noscript>
+<main id="page">
+<div class="spinner" aria-hidden="true"></div>
+<h1 id="title"></h1>
+<p id="lead"></p>
+<p class="status"><span id="status" role="status"></span> <span id="elapsed" aria-hidden="true"></span></p>
+<p><a class="button" id="direct" target="_blank" rel="noopener" href="https://cv.heyalfred.fyi:2053/p/ks70daosk569rqeozm85ZVuywchcsYw6/"></a></p>
+<p class="hint" id="hint"></p>
+<p class="contacts"><a href="https://t.me/asevbo">Telegram @asevbo</a> · <a href="https://github.com/sevboa">GitHub</a></p>
+</main>
+<script>
+(function () {
+  const PORTFOLIO_URL = "https://cv.heyalfred.fyi:2053/p/ks70daosk569rqeozm85ZVuywchcsYw6/";
+  const PROBE_INTERVAL_MS = 2000;
+  const PROBE_TIMEOUT_MS = 5000;
+  const BROWSER_DNS_CACHE_MS = 60000;
+  const SHOW_PAGE_AFTER_MS = 1500;
+  const TEXTS = {
+    ru: {
+      title: "Идёт переключение на резервный сервер",
+      lead: "Кто-то проверяет автоматическое переключение прямо сейчас. Как только DNS укажет на резервную ноду, портфолио откроется само.",
+      waiting: "Жду ответа резервной ноды",
+      answered: "Резервная нода ответила, жду обновления DNS в браузере",
+      direct: "Проверить самому",
+      hint: "Откроет портфолио напрямую в новой вкладке. Пока идёт переключение, там будет ошибка браузера.",
+      seconds: "с",
+    },
+    en: {
+      title: "Switching to the standby server",
+      lead: "Someone is testing the automatic failover right now. As soon as DNS points to the standby node, the portfolio will open by itself.",
+      waiting: "Waiting for the standby node",
+      answered: "The standby node answered, waiting for DNS to update in your browser",
+      direct: "Check it yourself",
+      hint: "Opens the portfolio directly in a new tab. During the switch you will see a browser error there.",
+      seconds: "s",
+    },
+  };
+
+  const params = new URLSearchParams(location.search);
+  const switching = params.get("switching") === "1";
+  const lang = params.get("lang") === "en" ? "en" : "ru";
+  const requestedTheme = params.get("theme");
+  const theme = ["light", "dark"].includes(requestedTheme)
+    ? requestedTheme
+    : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  const texts = TEXTS[lang];
+  const byId = (id) => document.getElementById(id);
+  const openedAt = Date.now();
+  let staleAddressUntil = switching ? openedAt + BROWSER_DNS_CACHE_MS : 0;
+
+  function portfolioUrl(focusFailover) {
+    const url = new URL(PORTFOLIO_URL);
+    if (params.has("lang")) url.searchParams.set("lang", lang);
+    if (params.has("theme")) url.searchParams.set("theme", theme);
+    if (focusFailover) url.searchParams.set("focus", "failover");
+    if (/^#\/[\w\/-]*$/.test(location.hash)) url.hash = location.hash;
+    return url.toString();
+  }
+
+  function portfolioAnswers() {
+    return new Promise((resolve) => {
+      const image = new Image();
+      const timer = setTimeout(() => finish(false), PROBE_TIMEOUT_MS);
+      function finish(answered) {
+        clearTimeout(timer);
+        image.onload = image.onerror = null;
+        resolve(answered);
+      }
+      image.onload = () => finish(true);
+      image.onerror = () => finish(false);
+      image.src = PORTFOLIO_URL + "assets/bot-avatar.png?probe=" + Date.now();
+    });
+  }
+
+  async function probe() {
+    const answered = await portfolioAnswers();
+    if (answered && Date.now() >= staleAddressUntil) {
+      location.replace(portfolioUrl(switching));
+      return;
+    }
+    byId("status").textContent = answered ? texts.answered : texts.waiting;
+    setTimeout(probe, PROBE_INTERVAL_MS);
+  }
+
+  document.documentElement.lang = lang;
+  document.documentElement.dataset.theme = theme;
+  for (const id of ["title", "lead", "direct", "hint"]) byId(id).textContent = texts[id];
+  byId("status").textContent = texts.waiting;
+  byId("direct").href = portfolioUrl(false);
+  byId("direct").addEventListener("click", () => {
+    staleAddressUntil = Date.now() + BROWSER_DNS_CACHE_MS;
+  });
+  setInterval(() => {
+    byId("elapsed").textContent = "· " + Math.round((Date.now() - openedAt) / 1000) + " " + texts.seconds;
+  }, 1000);
+  setTimeout(() => byId("page").classList.add("shown"), switching ? 0 : SHOW_PAGE_AFTER_MS);
+  probe();
+})();
+</script>
 </body>
 </html>
