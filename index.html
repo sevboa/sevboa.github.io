@@ -8,16 +8,17 @@
 <title>Алексей Севбо - портфолио</title>
 <noscript><meta http-equiv="refresh" content="0; url=https://cv.heyalfred.fyi:2053/p/ks70daosk569rqeozm85ZVuywchcsYw6/"></noscript>
 <style>
-:root{--bg:#f5f7fb;--fg:#0f172a;--dim:#526077;--accent:#4338ca;--line:#d5dbe7}
-:root[data-theme="dark"]{--bg:#090b10;--fg:#e2e8f0;--dim:#94a3b8;--accent:#a5b4fc;--line:#263041}
+:root{--bg:#f5f7fb;--fg:#0f172a;--dim:#526077;--accent:#4338ca;--accent-fg:#fff;--line:#d5dbe7}
+:root[data-theme="dark"]{--bg:#090b10;--fg:#e2e8f0;--dim:#94a3b8;--accent:#a5b4fc;--accent-fg:#090b10;--line:#263041}
 body{font:16px/1.6 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;color:var(--fg);background:var(--bg)}
-main{max-width:32rem;padding:2rem 1.25rem;text-align:center;visibility:hidden}
+main{max-width:34rem;padding:2rem 1.25rem;text-align:center;visibility:hidden}
 main.shown{visibility:visible}
 h1{font-size:1.5rem;line-height:1.3;margin:0 0 1rem}
 p{margin:0 0 1rem}
 a{color:var(--accent)}
 .status{color:var(--dim);font-variant-numeric:tabular-nums}
-.button{display:inline-block;padding:.55rem 1.1rem;border:1px solid var(--accent);border-radius:.6rem;text-decoration:none}
+.button{display:inline-block;padding:.55rem 1.15rem;border:1px solid var(--accent);border-radius:.6rem;text-decoration:none;font-weight:500}
+.button.ready{background:var(--accent);color:var(--accent-fg)}
 .hint{color:var(--dim);font-size:.9rem}
 .contacts{margin-top:2rem;padding-top:1rem;border-top:1px solid var(--line)}
 .spinner{width:2rem;height:2rem;margin:0 auto 1.25rem;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite}
@@ -40,34 +41,41 @@ a{color:var(--accent)}
 (function () {
   const PORTFOLIO_URL = "https://cv.heyalfred.fyi:2053/p/ks70daosk569rqeozm85ZVuywchcsYw6/";
   const PROBE_INTERVAL_MS = 2000;
-  const PROBE_TIMEOUT_MS = 5000;
+  const PROBE_TIMEOUT_MS = 4000;
   const BROWSER_DNS_CACHE_MS = 60000;
-  const SHOW_PAGE_AFTER_MS = 1500;
+  const SHOW_PAGE_AFTER_MS = 1200;
   const TEXTS = {
     ru: {
       title: "Идёт переключение на резервный сервер",
-      lead: "Кто-то проверяет автоматическое переключение прямо сейчас. Как только DNS укажет на резервную ноду, портфолио откроется само.",
+      lead: "Прямо сейчас портфолио переезжает на резервную ноду. Как только DNS укажет на новый IP, сайт откроется автоматически.",
       waiting: "Жду ответа резервной ноды",
-      answered: "Резервная нода уже отвечает. Портфолио откроется, когда браузер забудет старый адрес, через",
+      answered: "Резервная нода {node} уже отвечает. Автопереход после обновления DNS-кеша браузера через",
+      answeredGeneric: "Резервная нода уже отвечает. Автопереход после обновления DNS-кеша браузера через",
+      opening: "Открываю портфолио…",
       direct: "Проверить самому",
       openNow: "Открыть сейчас",
-      hint: "Откроет портфолио напрямую в новой вкладке. Пока идёт переключение, там будет ошибка браузера.",
+      hint: "Откроет портфолио напрямую в новой вкладке. Пока DNS не обновился, там будет реальная ошибка подключения.",
+      hintReady: "Можно попробовать открыть в новой вкладке прямо сейчас или дождаться автоперехода.",
       seconds: "с",
     },
     en: {
       title: "Switching to the standby server",
-      lead: "Someone is testing the automatic failover right now. As soon as DNS points to the standby node, the portfolio will open by itself.",
+      lead: "The portfolio is moving to a standby node right now. As soon as DNS points to the new IP, the site will open automatically.",
       waiting: "Waiting for the standby node",
-      answered: "The standby node is up. The portfolio will open once your browser forgets the old address, in",
+      answered: "Standby node {node} is already up. Auto-opening after browser DNS cache expires in",
+      answeredGeneric: "Standby node is already up. Auto-opening after browser DNS cache expires in",
+      opening: "Opening portfolio…",
       direct: "Check it yourself",
       openNow: "Open now",
-      hint: "Opens the portfolio directly in a new tab. During the switch you will see a browser error there.",
+      hint: "Opens the portfolio directly in a new tab. Until DNS updates, you will see a real connection error there.",
+      hintReady: "You can try opening it in a new tab now or wait for automatic redirect.",
       seconds: "s",
     },
   };
 
   const params = new URLSearchParams(location.search);
   const switching = params.get("switching") === "1";
+  const expectedFrom = (params.get("from") || "").trim();
   const lang = params.get("lang") === "en" ? "en" : "ru";
   const requestedTheme = params.get("theme");
   const theme = ["light", "dark"].includes(requestedTheme)
@@ -76,8 +84,11 @@ a{color:var(--accent)}
   const texts = TEXTS[lang];
   const byId = (id) => document.getElementById(id);
   const openedAt = Date.now();
+  const staleAddressUntil = switching ? openedAt + BROWSER_DNS_CACHE_MS : 0;
+
   let standbyAnswered = false;
-  let staleAddressUntil = switching ? openedAt + BROWSER_DNS_CACHE_MS : 0;
+  let answeredNode = "";
+  let redirecting = false;
 
   function portfolioUrl(focusFailover) {
     const url = new URL(PORTFOLIO_URL);
@@ -88,15 +99,40 @@ a{color:var(--accent)}
     return url.toString();
   }
 
-  function portfolioAnswers() {
+  async function probeHealthCors() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+    try {
+      const response = await fetch(PORTFOLIO_URL + "api/health?_=" + Date.now(), {
+        mode: "cors",
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!response.ok) return { ready: false, region: "" };
+      const data = await response.json().catch(() => null);
+      if (!data || !data.ok) return { ready: false, region: "" };
+      const region = String(data.region || "");
+      if (expectedFrom) {
+        const moved = Boolean(region) && region !== expectedFrom && !data.handback;
+        return { ready: moved, region: moved ? region : "" };
+      }
+      return { ready: true, region };
+    } catch (_) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function probeImageFallback() {
     return new Promise((resolve) => {
       const image = new Image();
       const timer = setTimeout(() => finish(false), PROBE_TIMEOUT_MS);
-      function finish(answered) {
+      function finish(ok) {
         clearTimeout(timer);
         image.onload = image.onerror = null;
-        if (!answered) image.src = "";
-        resolve(answered);
+        if (!ok) image.src = "";
+        resolve(ok);
       }
       image.onload = () => finish(true);
       image.onerror = () => finish(false);
@@ -104,38 +140,83 @@ a{color:var(--accent)}
     });
   }
 
-  function renderProgress() {
-    const now = Date.now();
-    const secondsLeft = Math.max(1, Math.ceil((staleAddressUntil - now) / 1000));
-    const secondsPassed = Math.round((now - openedAt) / 1000);
-    byId("status").textContent = standbyAnswered ? texts.answered : texts.waiting;
-    byId("elapsed").textContent = (standbyAnswered ? secondsLeft : "· " + secondsPassed) + " " + texts.seconds;
-    byId("direct").textContent = standbyAnswered ? texts.openNow : texts.direct;
-    byId("hint").hidden = standbyAnswered;
+  async function checkStandby() {
+    const cors = await probeHealthCors();
+    if (cors !== null) return cors;
+    if (expectedFrom) return { ready: false, region: "" };
+    const ok = await probeImageFallback();
+    return { ready: ok, region: "" };
   }
 
-  async function probe() {
-    const answered = await portfolioAnswers();
-    if (answered && Date.now() >= staleAddressUntil) {
-      location.replace(portfolioUrl(switching));
-      return;
+  function renderProgress() {
+    if (redirecting) return;
+    const now = Date.now();
+    const directEl = byId("direct");
+    const hintEl = byId("hint");
+    if (standbyAnswered) {
+      const msLeft = staleAddressUntil - now;
+      if (msLeft <= 0) {
+        byId("status").textContent = texts.opening;
+        byId("elapsed").textContent = "";
+      } else {
+        const secondsLeft = Math.ceil(msLeft / 1000);
+        const label = answeredNode
+          ? texts.answered.replace("{node}", answeredNode)
+          : texts.answeredGeneric;
+        byId("status").textContent = label;
+        byId("elapsed").textContent = secondsLeft + " " + texts.seconds;
+      }
+      directEl.textContent = texts.openNow;
+      directEl.classList.add("ready");
+      hintEl.textContent = texts.hintReady;
+    } else {
+      const secondsPassed = Math.max(0, Math.floor((now - openedAt) / 1000));
+      byId("status").textContent = texts.waiting;
+      byId("elapsed").textContent = "· " + secondsPassed + " " + texts.seconds;
+      directEl.textContent = texts.direct;
+      directEl.classList.remove("ready");
+      hintEl.textContent = texts.hint;
     }
-    standbyAnswered = answered;
-    renderProgress();
-    setTimeout(probe, PROBE_INTERVAL_MS);
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function pollLoop() {
+    while (!redirecting) {
+      const result = await checkStandby();
+      if (result.ready) {
+        standbyAnswered = true;
+        if (result.region) answeredNode = result.region;
+        const waitMs = staleAddressUntil - Date.now();
+        if (waitMs <= 0) {
+          redirecting = true;
+          renderProgress();
+          location.replace(portfolioUrl(switching));
+          return;
+        }
+        renderProgress();
+        await sleep(Math.min(PROBE_INTERVAL_MS, waitMs));
+      } else {
+        standbyAnswered = false;
+        answeredNode = "";
+        renderProgress();
+        await sleep(PROBE_INTERVAL_MS);
+      }
+    }
   }
 
   document.documentElement.lang = lang;
   document.documentElement.dataset.theme = theme;
-  for (const id of ["title", "lead", "hint"]) byId(id).textContent = texts[id];
-  renderProgress();
+  for (const id of ["title", "lead"]) byId(id).textContent = texts[id];
   byId("direct").href = portfolioUrl(false);
-  byId("direct").addEventListener("click", () => {
-    if (!standbyAnswered) staleAddressUntil = Date.now() + BROWSER_DNS_CACHE_MS;
-  });
+  renderProgress();
   setInterval(renderProgress, 1000);
-  setTimeout(() => byId("page").classList.add("shown"), switching ? 0 : SHOW_PAGE_AFTER_MS);
-  probe();
+  setTimeout(() => {
+    if (!redirecting) byId("page").classList.add("shown");
+  }, switching ? 0 : SHOW_PAGE_AFTER_MS);
+  pollLoop();
 })();
 </script>
 </body>
